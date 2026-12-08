@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS-415 Labs 04-06 — Study map</title>
+<meta name="description" content="CS-415 Labs 04-06 study material: study map, lab summaries and a graded question bank (MCQ, complete, trace).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">CS-415 <span>Labs 04-06</span></div>
+    <nav class="links">
+        <a href="index.html" class="active">Study map</a>
+        <a href="lab-04.html">Lab 04</a>
+        <a href="lab-05.html">Lab 05</a>
+        <a href="lab-06.html">Lab 06</a>
+        <a href="quiz-04.html">Quiz 04</a>
+        <a href="quiz-05.html">Quiz 05</a>
+        <a href="quiz-06.html">Quiz 06</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <h1>CS-415 Labs 04-06 — Study map</h1>
+  <p class="lede">Study map for CS-415 Labs 04, 05 and 06: the order to study in, what each lab builds on, what to memorize versus understand, and a pre-quiz checklist.</p>
+
+<div class="grid two">
+  <div class="card accent">
+    <h3>What this is</h3>
+    <p>Three decks, one continuous project: a ticket system that grows from LLM calls into an agent with
+    persistent memory. This site gives you a study order, a compact summary per lab, and a graded
+    question bank (MCQ, complete, trace) with answers hidden behind a click.</p>
+  </div>
+  <div class="card">
+    <h3>How to use it in 90 minutes</h3>
+    <ol>
+      <li><b>20 min</b> &mdash; read Lab 04 summary, then do Quiz 04 without opening answers.</li>
+      <li><b>30 min</b> &mdash; Lab 05 summary (the biggest lab), then Quiz 05.</li>
+      <li><b>20 min</b> &mdash; Lab 06 summary, then Quiz 06.</li>
+      <li><b>20 min</b> &mdash; go back to every question you got wrong and read only that slide.</li>
+    </ol>
+  </div>
+</div>
+
+<h2 id="order">1. Study order and why</h2>
+<p class="lede">The three labs are one build, not three topics. Each one only makes sense if the previous
+one is solid, so study them in order.</p>
+
+<table>
+  <thead><tr><th>Order</th><th>Lab</th><th>Builds on</th><th>One new idea</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><a href="lab-04.html">Lab 04 &mdash; From LLM calls to AI agents</a></td>
+      <td>Ticket + <code>classify_ticket()</code> (Lab 02), <code>LLMClient</code> (Lab 03)</td>
+      <td>Tool calling and the bounded agent loop</td></tr>
+    <tr><td>2</td><td><a href="lab-05.html">Lab 05 &mdash; From demo agent to real platform</a></td>
+      <td>Lab 04 loop and tools</td>
+      <td>Supabase persistence, LLM classification validated by Pydantic, customer-scoped tools</td></tr>
+    <tr><td>3</td><td><a href="lab-06.html">Lab 06 &mdash; Persistent agent memory</a></td>
+      <td>Lab 05 Supabase layer, agent loop, customer scope</td>
+      <td>Conversations and messages tables, sliding window of 10 turns</td></tr>
+  </tbody>
+</table>
+
+<div class="note"><b>The spine of all three labs:</b> the model <i>requests</i>, Python <i>executes</i>.
+Lab 04 adds the request/observation loop, Lab 05 moves the data source into PostgreSQL and binds tools to one
+customer, Lab 06 moves the conversation history into PostgreSQL and limits what the model is shown.</div>
+
+<h2 id="deps">2. Which idea each lab builds on</h2>
+<pre><code>LAB 04   chat() ──▶ chat_stream()        (same model call, fragments arrive early)
+            │
+            ▼
+         tool schema ──▶ model returns tool_calls ──▶ Python validates + runs
+            │                                              │
+            ▼                                              ▼
+      allowlist (TOOL_HANDLERS)                    tool message + tool_call_id
+                                                           │
+                                                           ▼
+                                              bounded loop, MAX_TOOL_ROUNDS = 6
+                                                           │
+LAB 05   ─────────────────────────────────────────────────┘
+         route ──▶ service ──▶ repository ──▶ Supabase (customers, tickets)
+         LLM proposes category ──▶ Pydantic validates ──▶ Python sets priority
+         tools closed over customer_id ──▶ get_my_tickets / get_my_latest_ticket / get_my_ticket_details
+         chat session lives in a Python dict (SESSIONS) ──▶ lost on restart
+                                                           │
+LAB 06   ─────────────────────────────────────────────────┘
+         conversations (customer_id FK) ──▶ messages (role, content)
+         service checks ownership ──▶ load last 10 completed turns (20 messages)
+         ──▶ run agent ──▶ save the user + assistant pair in one insert
+         full transcript stays in Supabase; only a window goes to the model</code></pre>
+
+<h2 id="memorize">3. Memorize vs understand</h2>
+<div class="two-col">
+  <div class="card">
+    <h3>Memorize exactly (the quiz can ask for the literal)</h3>
+    <ul>
+      <li><code>MAX_TOOL_ROUNDS = 6</code> (Lab 04 loop bound)</li>
+      <li><code>MAX_HISTORY_TURNS = 10</code> &rarr; limit <code>10 * 2 = 20</code> messages</li>
+      <li>Message roles: <code>system</code>, <code>user</code>, <code>assistant</code>, <code>tool</code></li>
+      <li><code>tool_call_id</code> links a tool result to the model's request</li>
+      <li>SSE: <code>data:</code> lines, <code>[DONE]</code>, <code>choices[0].delta.content</code>; Ollama uses NDJSON</li>
+      <li>Categories: <code>billing</code> / <code>technical</code> / <code>general</code>; priority <code>high</code> / <code>normal</code></li>
+      <li><code>extra="forbid"</code>, <code>Literal[...]</code>, <code>model_json_schema()</code>, <code>model_validate</code></li>
+      <li>Ownership filter: <code>.eq("customer_id", ...).eq("id", ...)</code></li>
+      <li>Recent history: <code>.order("id", desc=True).limit(n)</code> then <code>reversed()</code></li>
+      <li>Tables: <code>customers</code>, <code>tickets</code>, <code>conversations</code>, <code>messages</code></li>
+      <li>Routes: <code>/tickets</code>, <code>/tickets/classify</code>, <code>/customers/lookup</code>, <code>/customers/register</code>, <code>/customers/tickets</code>, <code>/chat/sessions</code>, <code>/chat/message</code>, <code>/conversations/*</code></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Understand (the quiz asks "why")</h3>
+    <ul>
+      <li>Why a tool schema is a contract, not an execution</li>
+      <li>Why the handler name must be allowlisted before it is indexed</li>
+      <li>Why model output is validated with Pydantic before it touches the database</li>
+      <li>Why the model chooses the category but Python still owns priority</li>
+      <li>Why tools are closures over <code>customer_id</code> instead of taking it as an argument</li>
+      <li>Why scoping is not authentication (the phone is never verified)</li>
+      <li>Why the user and assistant messages are inserted together</li>
+      <li>Why the newest rows are fetched descending and reversed</li>
+      <li>Why the transcript and the LLM context are two different readers</li>
+      <li>Why a sliding window bounds messages but not tokens</li>
+    </ul>
+  </div>
+</div>
+
+<h2 id="checklist">4. Pre-quiz checklist</h2>
+<p class="lede">Tick these only if you can say the answer out loud without notes. Anything you cannot,
+open the matching lab page and read that section again.</p>
+<ul class="checklist">
+  <li>I can say who classifies a ticket in Example 00, and who executes a tool in Example 04.</li>
+  <li>I can write the two messages Example 02 appends after a tool call, in order.</li>
+  <li>I can explain <code>tool_call_id</code> with a case where the model asks for two tools at once.</li>
+  <li>I can name the five guardrails of the Lab 04 agent.</li>
+  <li>I can name the four layers route &rarr; service &rarr; repository &rarr; database and what each owns.</li>
+  <li>I can explain what Pydantic validates in Lab 05 and what it cannot validate.</li>
+  <li>I can say exactly what survives a FastAPI restart in Lab 05, and what does not.</li>
+  <li>I can explain why <code>get_my_ticket_details</code> cannot read another customer's ticket.</li>
+  <li>I can compute what the model sees after N turns with a 10-turn window.</li>
+  <li>I can describe the request flow of <code>POST /conversations/message</code> in five steps.</li>
+</ul>
+
+<h2 id="pages">5. Pages</h2>
+<div class="grid three">
+  <div class="card"><h3>Lab 04</h3>
+    <p><a href="lab-04.html">Summary</a><br><a href="quiz-04.html">Question bank &mdash; 17 questions</a></p></div>
+  <div class="card"><h3>Lab 05</h3>
+    <p><a href="lab-05.html">Summary</a><br><a href="quiz-05.html">Question bank &mdash; 17 questions</a></p></div>
+  <div class="card"><h3>Lab 06</h3>
+    <p><a href="lab-06.html">Summary</a><br><a href="quiz-06.html">Question bank &mdash; 17 questions</a></p></div>
+</div>
+
+</main>
+<footer>
+  Built from the three CS-415 decks (Lab 04, Lab 05, Lab 06). Every answer is traced to the slide it comes from;
+  short explanations are in Egyptian Arabic. Questions and code are in English.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

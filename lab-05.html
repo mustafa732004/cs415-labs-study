@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 05 — From demo agent to real ticket platform</title>
+<meta name="description" content="CS-415 Labs 04-06 study material: study map, lab summaries and a graded question bank (MCQ, complete, trace).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">CS-415 <span>Labs 04-06</span></div>
+    <nav class="links">
+        <a href="index.html">Study map</a>
+        <a href="lab-04.html">Lab 04</a>
+        <a href="lab-05.html" class="active">Lab 05</a>
+        <a href="lab-06.html">Lab 06</a>
+        <a href="quiz-04.html">Quiz 04</a>
+        <a href="quiz-05.html">Quiz 05</a>
+        <a href="quiz-06.html">Quiz 06</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <h1>Lab 05 — From demo agent to real ticket platform</h1>
+  <p class="lede">Compact summary of CS-415 Lab 05: Supabase persistence, LLM classification validated by Pydantic, customer-scoped tools, and the browser chat.</p>
+
+<div class="toc">
+  <a href="#change">What changed</a><a href="#db">Supabase layer</a><a href="#ai">AI classification</a>
+  <a href="#cust">Customers</a><a href="#web">Web screens</a><a href="#agent">Scoped agent</a>
+  <a href="#chat">Chat sessions</a><a href="#limits">Limits</a><a href="#hits">Quiz hits</a>
+</div>
+
+<h2 id="change">What changed in Lab 05</h2>
+<table>
+  <thead><tr><th>Before (Lab 04)</th><th>Now (Lab 05)</th></tr></thead>
+  <tbody>
+    <tr><td>Hardcoded <code>TICKET_STORE</code> in RAM</td><td>PostgreSQL through Supabase</td></tr>
+    <tr><td>Keyword classification</td><td>LLM classification validated by Pydantic</td></tr>
+    <tr><td>Python terminal examples</td><td>FastAPI + browser screens</td></tr>
+    <tr><td>Any ticket ID could be queried</td><td>Customer-scoped agent tools</td></tr>
+    <tr><td>No persistence</td><td>Tickets persist; chat sessions do <b>not</b> (yet)</td></tr>
+  </tbody>
+</table>
+<div class="warn">Persistence belongs to the database, not to the LLM and not to conversation history.
+Tickets survive a restart; the in-process chat history does not.</div>
+
+<h2 id="db">The Supabase layer</h2>
+<p>One controlled path per query: <b>route &rarr; service &rarr; repository &rarr; database (SDK) &rarr; PostgreSQL</b>.
+A route does not need to know how Supabase queries are written.</p>
+
+<pre><code># sec-05/.env  (NEVER COMMIT)
+SUPABASE_URL=https://&lt;project&gt;.supabase.co
+SUPABASE_KEY=&lt;backend-only-secret&gt;
+
+# ticket_api/database.py
+@lru_cache(maxsize=1)
+def get_supabase_client() -&gt; Client:
+    url = os.getenv("SUPABASE_URL")
+    key = os.getenv("SUPABASE_KEY")
+    if not url or not key:
+        raise RuntimeError("Missing configuration")
+    return create_client(url, key)</code></pre>
+<p><code>lru_cache(maxsize=1)</code> reuses one client. Creating a client is not proof of a working connection;
+the real test was a <code>select</code> with <code>limit(1)</code>.</p>
+
+<pre><code>def fetch_customer_ticket_by_id(customer_id, ticket_id):
+    response = (
+        get_supabase_client()
+        .table("tickets")
+        .select("*")
+        .eq("customer_id", customer_id)
+        .eq("id", ticket_id)
+        .limit(1)
+        .execute()
+    )
+    return response.data[0] if response.data else None</code></pre>
+<p>Two filters: ownership <b>and</b> ticket id. A missing record returns <code>None</code>; a connection error is
+something else entirely.</p>
+
+<div class="two-col">
+  <div class="card"><h3><code>services.py</code> &mdash; decides what to do</h3>
+    <ul><li>resolve the customer</li><li>build a validated <code>Ticket</code></li>
+    <li>ask the LLM to classify</li><li>call <code>insert_ticket(...)</code></li></ul></div>
+  <div class="card"><h3><code>repository.py</code> &mdash; decides how to store</h3>
+    <ul><li>build the insert payload</li><li>call <code>table()</code></li>
+    <li>filter and order rows</li><li>return rows or <code>None</code></li></ul></div>
+</div>
+<p>The repository does not know what "technical" or "billing" mean; the route does not know Supabase syntax.</p>
+
+<h3>Schema</h3>
+<table>
+  <thead><tr><th>Table</th><th>Fields</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>customers</code></td><td><code>id</code> UUID, <code>phone</code> UNIQUE, <code>customer_name</code>,
+      <code>auth_user_id</code> (nullable)</td><td>stored customer profile; Auth is <b>not</b> active</td></tr>
+    <tr><td><code>tickets</code></td><td><code>id</code> BIGINT, <code>customer_id</code> UUID FK,
+      <code>message</code>, <code>urgent</code>, <code>category</code>, <code>priority</code>, <code>status</code>,
+      <code>created_at</code>, <code>updated_at</code></td><td>request + AI classification + lifecycle</td></tr>
+  </tbody>
+</table>
+<p>There are <b>no</b> persistent conversations or messages tables in Lab 05. Legacy tickets may have
+<code>customer_id = NULL</code> and are not silently reassigned.</p>
+
+<h3>Ticket endpoints</h3>
+<table>
+  <thead><tr><th>Method</th><th>Path</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>POST</td><td><code>/tickets</code></td><td>classify with AI + create a ticket</td></tr>
+    <tr><td>GET</td><td><code>/tickets</code></td><td>recent tickets (max 100)</td></tr>
+    <tr><td>GET</td><td><code>/tickets/{ticket_id}</code></td><td>one ticket or 404</td></tr>
+    <tr><td>PATCH</td><td><code>/tickets/{ticket_id}/status</code></td><td>update status + <code>updated_at</code></td></tr>
+    <tr><td>POST</td><td><code>/tickets/classify</code></td><td>classify only, <b>no</b> insert</td></tr>
+  </tbody>
+</table>
+<p>These general endpoints are <b>not</b> customer-authorized; they are classroom endpoints.</p>
+
+<h2 id="ai">AI classification, validated by Pydantic</h2>
+<pre><code>class AIClassification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category: Literal["billing", "technical", "general"]
+
+response = client.chat(messages)
+content = response.get("content")
+if not isinstance(content, str) or not content.strip():
+    raise ValueError("Empty classification")
+
+ai_result = AIClassification.model_validate_json(content)
+priority = "high" if ticket.urgent else "normal"
+return TicketResult(category=ai_result.category, priority=priority)</code></pre>
+<table>
+  <thead><tr><th>Who decides</th><th>What</th><th>How</th></tr></thead>
+  <tbody>
+    <tr><td>Model</td><td>category</td><td>reads the meaning of the message</td></tr>
+    <tr><td>Python</td><td>priority</td><td><code>urgent = True &rarr; high</code>, else <code>normal</code></td></tr>
+    <tr><td>Pydantic</td><td>validity</td><td>only defined values; rejects bad JSON or extra keys</td></tr>
+  </tbody>
+</table>
+<p>Failure path: <code>{"category": "finance"}</code> fails validation, so <b>no insert follows</b>.
+Validation cannot tell you a correct category is <i>accurate</i>, only that it is allowed.</p>
+<div class="ar">الموديل بيقترح التصنيف، و Pydantic بتتأكد إنه من التلاتة المسموحين، لكن الـ priority لسه بايثون
+هي اللي بتحددها من الـ <code>urgent</code>. ولو الرد مش JSON سليم أو فيه تصنيف غلط، مفيش تذكرة بتتحفظ.</div>
+
+<h2 id="cust">Customers and ticket ownership</h2>
+<pre><code>def normalize_phone(phone: str) -&gt; str:
+    phone = re.sub(r"[\s-]", "", phone.strip())
+    if phone.startswith("01") and len(phone) == 11:
+        phone = "+20" + phone[1:]
+    elif phone.startswith("201") and len(phone) == 12:
+        phone = "+" + phone
+    if not re.fullmatch(r"\+201[0125]\d{8}", phone):
+        raise ValueError("Invalid Egyptian mobile number")
+    return phone
+
+# 01012345678  -&gt;  +201012345678</code></pre>
+<table>
+  <thead><tr><th>Method</th><th>Path</th><th>Outcome</th></tr></thead>
+  <tbody>
+    <tr><td>POST</td><td><code>/customers/lookup</code></td><td>200 existing / 404 missing / 422 bad input</td></tr>
+    <tr><td>POST</td><td><code>/customers/register</code></td><td>201 new / 200 existing</td></tr>
+    <tr><td>POST</td><td><code>/customers/tickets</code></td><td>201 ticket created with <code>customer_id</code></td></tr>
+  </tbody>
+</table>
+<p>Ticket creation path: phone &rarr; lookup customer &rarr; validate ticket input &rarr; LLM selects category &rarr;
+repository inserts with <code>customer_id</code> &rarr; response with id + status. The browser sends only
+<code>phone</code>, <code>message</code>, <code>urgent</code>; <code>customer_id</code> and the category are resolved
+by the backend.</p>
+<div class="warn"><b>Phone &ne; authentication.</b> Anyone who knows a number can enter it. There is no OTP, no
+password, no verified ownership. This is a local teaching prototype.</div>
+
+<h2 id="web">Three web screens</h2>
+<ol>
+  <li><b>Login / register</b> &mdash; phone lookup; a 404 shows the name form.</li>
+  <li><b>Chat</b> &mdash; welcome by name, create session, send message, show the answer.</li>
+  <li><b>Create ticket</b> &mdash; prefilled phone, problem + urgent, AI classification, ticket receipt.</li>
+</ol>
+<pre><code>WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+@app.get("/login", include_in_schema=False)
+def login_page():
+    return FileResponse(WEB_DIR / "login.html")</code></pre>
+<p><code>include_in_schema=False</code> only hides a page from Swagger; it does not protect it.</p>
+<pre><code>const response = await fetch("/customers/tickets", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    phone: customer.phone,
+    message: problemInput.value.trim(),
+    urgent: urgentInput.checked
+  })
+});</code></pre>
+<p>The browser never receives the Supabase secret; it only talks to FastAPI.</p>
+
+<h2 id="agent">The customer-aware agent</h2>
+<p>Old shape: <code>get_ticket_details(2)</code> reads by ticket id only and could expose another customer's data.
+New shape: <code>get_my_ticket_details(2)</code>, where the customer id is bound by the backend.</p>
+<pre><code>def build_customer_tools(customer_id: str):
+    def get_my_tickets() -&gt; list[dict]:
+        return list_customer_tickets(customer_id)
+
+    def get_my_latest_ticket() -&gt; dict:
+        rows = list_customer_tickets(customer_id)
+        return rows[0] if rows else {"message": "No tickets"}
+
+    def get_my_ticket_details(ticket_id: int) -&gt; dict:
+        ticket = get_customer_ticket(customer_id, ticket_id)
+        if ticket is None:
+            return {"error": "Ticket not found"}
+        return ticket
+
+    return tools, handlers, input_models</code></pre>
+<ul>
+  <li>Closures: the inner functions remember the <code>customer_id</code> fixed outside them.</li>
+  <li>The model never receives <code>customer_id</code> as an argument; it only picks a tool name.</li>
+  <li>Three tools: two with no arguments, one taking <code>ticket_id &gt; 0</code> (Pydantic, <code>extra="forbid"</code>).</li>
+  <li>No direct SQL tool and no arbitrary <code>customer_id</code> parameter.</li>
+</ul>
+<pre><code>tools, handlers, models = build_customer_tools(customer_id)
+response = client.chat(messages, tools=tools)
+calls = response.get("tool_calls") or []
+for call in calls:
+    result_json = execute_requested_tool(call, handlers, models)
+    messages.append({"role": "tool", "tool_call_id": call["id"], "content": result_json})
+# continue until a final answer or MAX_TOOL_ROUNDS = 6</code></pre>
+
+<h3>The hallucination and the guard</h3>
+<p>Real classroom failure: asked "Who is the customer?", the model answered "Bob Smith" without any lookup.
+The fix is a Python guard, not a stronger prompt:</p>
+<pre><code>lookup_done = False
+# ... after a valid customer-scoped tool result: lookup_done = True
+
+if not calls and not lookup_done:
+    messages.append({
+        "role": "user",
+        "content": "Check ticket data with a tool before answering."
+    })
+    continue</code></pre>
+<p>Trade-off: stronger grounding, extra model/tool calls, and it still is not a full verifier. A system prompt is a
+preference; a Python guard enforces a workflow condition.</p>
+
+<h2 id="chat">Browser chat and in-memory sessions</h2>
+<pre><code>SESSIONS: dict[str, dict] = {}
+
+# POST /chat/sessions
+session_id = str(uuid4())
+SESSIONS[session_id] = {"customer_id": customer["id"], "history": []}
+
+# POST /chat/message
+session = SESSIONS[session_id]
+answer = run_agent(client, message, customer_id=session["customer_id"], history=session["history"])</code></pre>
+<ul>
+  <li><code>POST /chat/sessions</code> takes a phone and returns <code>session_id</code> + <code>customer_name</code>.</li>
+  <li><code>POST /chat/message</code> takes <code>session_id</code> + <code>message</code>; the backend recovers
+      <code>customer_id</code> from the server-side dict.</li>
+  <li>A restart wipes <code>SESSIONS</code>; with several workers each worker has its own dictionary.</li>
+  <li>Only the final user/assistant pairs are kept in the history list, not the tool trace.</li>
+</ul>
+<div class="ar">الـ session دي مجرد dict في الذاكرة: لو السيرفر اتعمله restart بتضيع، ولو في أكتر من worker كل واحد
+عنده dict لوحده. ده بالظبط اللي Lab 06 هينقله لـ Supabase.</div>
+
+<h2 id="limits">Boundaries we must state</h2>
+<table>
+  <thead><tr><th>Symptom</th><th>Start in</th><th>Check next</th></tr></thead>
+  <tbody>
+    <tr><td>Wrong category</td><td><code>services.py</code></td><td><code>LLMClient</code> / Pydantic output</td></tr>
+    <tr><td>Ticket not saved</td><td><code>repository.py</code></td><td><code>database.py</code> / Supabase</td></tr>
+    <tr><td>Customer not found</td><td><code>services.py</code></td><td>phone normalization / <code>customers</code></td></tr>
+    <tr><td>Wrong ticket owner</td><td><code>agent/tools.py</code></td><td>customer-scoped repository query</td></tr>
+    <tr><td>Chat lost context</td><td><code>chat_sessions.py</code></td><td><code>history</code> argument in <code>run_agent</code></td></tr>
+    <tr><td>Button not working</td><td><code>web/*.js</code></td><td>FastAPI route / browser Network</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Identity: phone is not auth. Access: old ticket routes are not customer-authorized. Secrets: Supabase key stays server-side.</li>
+  <li>Not implemented yet: real login, RLS isolation, protecting old endpoints, persisting chat, better LLM failure policy, tests.</li>
+  <li>Conversation history is <b>not</b> persistent memory in Lab 05 &mdash; that is Lab 06.</li>
+</ul>
+
+<h2 id="hits">What the quiz hits</h2>
+<ul>
+  <li>What survives a restart, and what does not</li>
+  <li>Route / service / repository responsibilities and the file map</li>
+  <li><code>.eq("customer_id", ...).eq("id", ...)</code> and why the order does not matter but both filters do</li>
+  <li>Who decides category, priority and validity</li>
+  <li><code>extra="forbid"</code>, <code>Literal[...]</code>, <code>model_validate_json</code></li>
+  <li>Phone normalization output and the 404 / 422 cases</li>
+  <li>The closure in <code>build_customer_tools</code>, the three tool names, the lookup guard</li>
+  <li><code>SESSIONS</code>, <code>uuid4</code>, <code>/chat/sessions</code> and <code>/chat/message</code></li>
+</ul>
+<p><a href="quiz-05.html"><b>Take the Lab 05 question bank (17 questions) &rarr;</b></a></p>
+
+</main>
+<footer>
+  Built from the three CS-415 decks (Lab 04, Lab 05, Lab 06). Every answer is traced to the slide it comes from;
+  short explanations are in Egyptian Arabic. Questions and code are in English.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

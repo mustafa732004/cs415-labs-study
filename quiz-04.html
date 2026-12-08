@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 04 — Question bank</title>
+<meta name="description" content="CS-415 Labs 04-06 study material: study map, lab summaries and a graded question bank (MCQ, complete, trace).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">CS-415 <span>Labs 04-06</span></div>
+    <nav class="links">
+        <a href="index.html">Study map</a>
+        <a href="lab-04.html">Lab 04</a>
+        <a href="lab-05.html">Lab 05</a>
+        <a href="lab-06.html">Lab 06</a>
+        <a href="quiz-04.html" class="active">Quiz 04</a>
+        <a href="quiz-05.html">Quiz 05</a>
+        <a href="quiz-06.html">Quiz 06</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <h1>Lab 04 — Question bank</h1>
+  <p class="lede">17 questions on streaming, tool calling, multiple tools, the agent loop and the closing theory on memory.</p>
+
+
+<div class="note">Everything here is answerable from the Lab 04 deck. The summary page is
+<a href="lab-04.html">Lab 04 &mdash; From LLM calls to AI agents</a>.</div>
+
+
+<div class="toolbar">
+  <button class="btn" data-toggle-all data-state="closed">Show all answers</button>
+  <span class="scorebar" id="opened-count">0 / 17 answers open</span>
+</div>
+<p class="legend"><span><b>MCQ</b> one correct option</span><span><b>Complete</b> fill the missing line or term</span>
+<span><b>Trace</b> follow the flow and say what happens</span></p>
+<p class="lede">17 questions, ordered easy &rarr; hard (8 easy &middot; 4 medium &middot; 5 hard). Try each one before you open its answer.</p>
+
+  <div class="q" id="q1">
+    <div class="qhead"><span class="qnum">Question 1</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">In Example 00, who decides the ticket's category and priority?</p>
+    <ul class="opts">
+      <li><b>A</b>The LLM, from the wording of the ticket</li>
+      <li><b>B</b>The deterministic service function <code>classify_ticket()</code>, called by Python before the model</li>
+      <li><b>C</b>Pydantic, while validating the model's reply</li>
+      <li><b>D</b>The provider adapter, inside <code>LLMClient.chat()</code></li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">B &mdash; Python calls <code>classify_ticket(ticket)</code> first; the LLM only drafts the wording.</p>
+      <p>Example 00 has no tool calling at all: <code>result = classify_ticket(ticket)</code> runs before the messages are built, and the reply is generated from that result. Classification is deterministic; the text is not.</p>
+      <p class="ar">في المثال صفر بايثون هي اللي صنّفت التذكرة قبل ما الموديل يتنده عليه، والموديل كتب الرد بس.</p>
+      <p class="slide-ref">Source: Example 00 / Behavior and Code (slides 10-12)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q2">
+    <div class="qhead"><span class="qnum">Question 2</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">What does passing <code>tools=[CLASSIFY_TICKET_TOOL]</code> to <code>client.chat()</code> actually do?</p>
+    <ul class="opts">
+      <li><b>A</b>It runs <code>classify_ticket()</code> inside the provider</li>
+      <li><b>B</b>It tells the model which functions it may request; nothing is executed</li>
+      <li><b>C</b>It validates the tool arguments with Pydantic before sending</li>
+      <li><b>D</b>It turns the call into a streaming call</li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">B &mdash; it makes the function available as a request the model may make.</p>
+      <p>The deck repeats this: tool calling is a request, not execution. The model may return <code>tool_calls</code>; Python checks the name, validates the arguments and runs the service.</p>
+      <p class="ar">إرسال الـ tools للموديل معناه إنه يعرف يقدر يطلب الأداة، مش إنها اشتغلت. التنفيذ بيحصل في بايثون.</p>
+      <p class="slide-ref">Source: Example 02 / Call the model (slide 22) and Core idea (slide 20)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q3">
+    <div class="qhead"><span class="qnum">Question 3</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">What is the only difference between Example 03 and Example 04?</p>
+    <ul class="opts">
+      <li><b>A</b>Example 04 adds streaming to the reply</li>
+      <li><b>B</b>Example 04 sends the tool result back to the model and lets it continue</li>
+      <li><b>C</b>Example 04 stores tickets in a database</li>
+      <li><b>D</b>Example 04 removes the allowlist of tools</li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">B &mdash; the tool response becomes part of the next model request.</p>
+      <p>Example 03 stops after printing the tool result. Example 04 appends the result as a message and calls the model again, so the model can answer or request another tool.</p>
+      <p class="ar">الفرق الوحيد إن نتيجة الأداة بترجع للموديل تاني، فيقدر يكمّل.</p>
+      <p class="slide-ref">Source: Example 04 / Missing piece (slide 33)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q4">
+    <div class="qhead"><span class="qnum">Question 4</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Which pair of models defines the ticket contract that Lab 04 reuses?</p>
+    <ul class="opts">
+      <li><b>A</b><code>Ticket</code> and <code>TicketResult</code></li>
+      <li><b>B</b><code>Ticket</code> and <code>AIClassification</code></li>
+      <li><b>C</b><code>TicketIdInput</code> and <code>TicketResult</code></li>
+      <li><b>D</b><code>Message</code> and <code>ToolCall</code></li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">A &mdash; <code>Ticket</code> validates input, <code>TicketResult</code> constrains category and priority.</p>
+      <p><code>Ticket</code> requires a name of at least 2 characters and a message of at least 5, with <code>urgent</code> defaulting to False. <code>TicketResult</code> allows only billing/technical/general and high/normal. <code>AIClassification</code> belongs to Lab 05.</p>
+      <p class="ar">العقد القديم من Lab 02 هو Ticket و TicketResult، والاتنين لسه بنستخدمهم زي ما هما.</p>
+      <p class="slide-ref">Source: Recap / Lab 02 (slide 4)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q5">
+    <div class="qhead"><span class="qnum">Question 5</span><span><span class="tag complete">Complete</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Complete the client method that returns streaming pieces, and the error it raises when the provider has no streaming method.</p>
+    <pre><code>def chat_stream(self, messages: list[dict]) -&gt; Iterator[str]:
+    stream_method = getattr(self.provider, "chat_stream", None)
+    if stream_method is None:
+        raise ______(...)</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>NotImplementedError</code></p>
+      <p><code>getattr(provider, "chat_stream", None)</code> returns None for a provider that has not implemented streaming, and the client raises <code>NotImplementedError</code> with a message naming the provider. <code>chat()</code> is untouched, so old examples still work.</p>
+      <p class="ar">لو الـ provider مش عامل chat_stream، الكلاينت بيرفع NotImplementedError وبيقول اسم الـ provider.</p>
+      <p class="slide-ref">Source: Example 01 / Unified interface (slide 15)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q6">
+    <div class="qhead"><span class="qnum">Question 6</span><span><span class="tag complete">Complete</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">In the tool message that Python appends after running a tool, which field links the result to the model's request?</p>
+    <pre><code>messages.append({
+    "role": "tool",
+    "______": call["id"],
+    "content": result_text,
+})</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>tool_call_id</code></p>
+      <p>A tool message is not an assistant message. <code>tool_call_id</code> connects one tool response to one specific request, which matters when the model asks for several tools in one round.</p>
+      <p class="ar">الـ tool_call_id هو اللي بيربط نتيجة الأداة بالطلب اللي الموديل عمله.</p>
+      <p class="slide-ref">Source: Example 04 / API message protocol (slide 36)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q7">
+    <div class="qhead"><span class="qnum">Question 7</span><span><span class="tag complete">Complete</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Fill the streaming loop that reads SovereignEG's SSE chunks and stops at the end marker.</p>
+    <pre><code>for line in response.iter_lines(decode_unicode=True):
+    if not line or not line.startswith("data:"):
+        continue
+    data = line[5:].strip()
+    if data == "______":
+        break</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>[DONE]</code></p>
+      <p>SovereignEG streams SSE: each payload line starts with <code>data:</code> and the stream ends with the literal <code>[DONE]</code>. Content is read from <code>choices[0].delta.content</code>. Ollama, by contrast, streams NDJSON from <code>/api/chat</code>.</p>
+      <p class="ar">الـ SSE بينتهي بـ [DONE]، وكل جزء بيبدأ بـ data:.</p>
+      <p class="slide-ref">Source: Example 01 / SovereignEG (slide 16)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q8">
+    <div class="qhead"><span class="qnum">Question 8</span><span><span class="tag trace">Trace</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Trace Example 02: the model returns exactly one <code>classify_ticket</code> tool call. What does the program print, and what does it <b>not</b> do?</p>
+    <pre><code>for call in response.get("tool_calls") or []:
+    fn = call.get("function") or {}
+    if fn.get("name") != "classify_ticket":
+        continue
+    args = json.loads(fn.get("arguments", "{}"))
+    validated = Ticket.model_validate(args)
+    result = classify_ticket(validated)
+    print(result.model_dump())</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">It prints the <code>TicketResult</code> as a dict (category and priority). It does not send that result back to the model and makes no second <code>chat()</code> call.</p>
+      <p>Example 02 deliberately stops at one executed tool: the checkpoint slide says "we deliberately execute one tool but do not send its result back yet". Tool calling exists; the agent loop does not.</p>
+      <p class="ar">هيطبع التصنيف والأولوية، بس مش هيرجع النتيجة للموديل ومفيش نداء تاني. ده آخر المثال 2.</p>
+      <p class="slide-ref">Source: Example 02 / Dispatch and checkpoint (slides 24-25)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q9">
+    <div class="qhead"><span class="qnum">Question 9</span><span><span class="tag complete">Complete</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Complete the loop bound used by the real agent implementation (give the constant name and its value).</p>
+    <pre><code>for round_number in range(1, ______ + 1):
+    response = client.chat(messages, tools=TOOLS)</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>MAX_TOOL_ROUNDS</code>, with the value <b>6</b>.</p>
+      <p>The deck states the real implementation uses <code>MAX_TOOL_ROUNDS = 6</code>. The loop stops when there are no tool calls or when the round limit is reached; the limit prevents unbounded tool loops.</p>
+      <p class="ar">الحد هو MAX_TOOL_ROUNDS وقيمته 6، وده اللي بيمنع الـ loop إنها تفضل شغالة للأبد.</p>
+      <p class="slide-ref">Source: Example 04 / Main loop (slide 35) and Guardrails (slide 38)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q10">
+    <div class="qhead"><span class="qnum">Question 10</span><span><span class="tag complete">Complete</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Example 03 avoids hand-copying every property by generating each tool's parameter schema from Pydantic. Which call does that?</p>
+    <pre><code>TOOLS = [
+    tool_definition("get_ticket_status", "Read ticket status",
+                    ______),
+]</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>TicketIdInput.model_json_schema()</code> (or <code>Ticket.model_json_schema()</code> for the classify tool)</p>
+      <p><code>.model_json_schema()</code> generates JSON Schema from the Pydantic model, so the model-facing schema and runtime validation stay aligned. The model's input still needs real Pydantic validation at execution.</p>
+      <p class="ar">بنستخدم model_json_schema() علشان الـ schema اللي بيشوفها الموديل تطلع من نفس الموديل اللي بيتحقق بعدين.</p>
+      <p class="slide-ref">Source: Example 03 / Less repetition (slide 28)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q11">
+    <div class="qhead"><span class="qnum">Question 11</span><span><span class="tag trace">Trace</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Trace Example 04 for one round where the model asks for one tool. In what order are messages appended?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">First an <code>assistant</code> message carrying <code>content</code> and <code>tool_calls</code>, then one <code>role="tool"</code> message per call with its <code>tool_call_id</code> and the result text, then the loop calls <code>client.chat(messages, tools=TOOLS)</code> again.</p>
+      <p>The assistant message must come first so the tool messages have something to answer. If the model asked for several tools, all of them are appended before the next request.</p>
+      <p class="ar">الأول رسالة assistant فيها الـ tool_calls، وبعدها رسالة tool لكل استدعاء بنفس الـ id، وبعدها نداء جديد للموديل.</p>
+      <p class="slide-ref">Source: Example 04 / Main loop (slide 35) and API message protocol (slide 36)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q12">
+    <div class="qhead"><span class="qnum">Question 12</span><span><span class="tag trace">Trace</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Trace Example 03 with the prompt "Show details of ticket 1". Which tool should the model request, and what does Python return?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>get_ticket_details</code> with <code>ticket_id = 1</code>; Python validates with <code>TicketIdInput</code> and returns the stored ticket data plus its status from the in-memory <code>TICKET_STORE</code> (ticket 1: Ahmed, cannot login, urgent, status open).</p>
+      <p>The three prompts are separate tests, each with fresh messages, so the model is steered by the system prompt. The store is process RAM only: a restart resets it and there is no real mutation.</p>
+      <p class="ar">الأداة هي get_ticket_details، وبترجع بيانات التذكرة والحالة من الـ store اللي في الرام بس.</p>
+      <p class="slide-ref">Source: Example 03 / Tool inventory and demo (slides 27, 30) plus Data boundary (slide 31)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q13">
+    <div class="qhead"><span class="qnum">Question 13</span><span><span class="tag complete">Complete</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Name the two dictionaries that turn a model-selected tool name into controlled execution in Example 03.</p>
+    <pre><code>name = call["function"]["name"]
+# check the name, validate with ______[name], then call ______[name]</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>TOOL_INPUT_MODELS[name]</code> for validation, then <code>TOOL_HANDLERS[name]</code> for execution.</p>
+      <p><code>TOOL_HANDLERS</code> maps approved names to Python callables and <code>TOOL_INPUT_MODELS</code> maps them to the Pydantic model that validates the arguments. The name is checked against the allowlist before either dict is indexed, so an unknown name never executes.</p>
+      <p class="ar">الاسم بيتشيك على الـ allowlist الأول، وبعدين نتحقق بالـ TOOL_INPUT_MODELS وننفذ من TOOL_HANDLERS.</p>
+      <p class="slide-ref">Source: Example 03 / Safe dispatch (slide 29)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q14">
+    <div class="qhead"><span class="qnum">Question 14</span><span><span class="tag complete">Complete</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Which three memory ideas close Lab 04, and which one is described as <i>not</i> a memory strategy by itself?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">Conversation history, short-term memory, long-term memory &mdash; and conversation history is a record of what happened, often one ingredient of short-term memory rather than a strategy on its own.</p>
+      <p>The deck says history is data (ordered user/assistant/tool messages, in RAM, a file or a database) and that storage medium alone does not define effective memory. Short-term memory is the working context for the current task; long-term memory is retrieved across later sessions.</p>
+      <p class="ar">التلاتة: conversation history و short-term و long-term. الـ history نفسها سجل مش استراتيجية، وبتدخل جوه الـ short-term.</p>
+      <p class="slide-ref">Source: Closing concept / Memory definitions (slides 43-47)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q15">
+    <div class="qhead"><span class="qnum">Question 15</span><span><span class="tag trace">Trace</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Trace a round where the model returns <b>two</b> tool calls at once. What must Python append so the next request stays valid?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">One assistant message containing both entries in <code>tool_calls</code>, then two separate <code>role="tool"</code> messages, each with the <code>tool_call_id</code> of its own call.</p>
+      <p>The deck notes a model can ask for multiple tools in a single round and that the id connects a response to one specific request. Pairing them wrongly (or merging the two results into one message) breaks the request/observation matching.</p>
+      <p class="ar">رسالة assistant واحدة فيها الاتنين، وبعدها رسالتين tool كل واحدة بـ id بتاعها.</p>
+      <p class="slide-ref">Source: Example 04 / Main loop and API message protocol (slides 35-36)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q16">
+    <div class="qhead"><span class="qnum">Question 16</span><span><span class="tag trace">Trace</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Trace a malicious or mistaken request: the model returns a tool call named <code>delete_ticket</code>, which is not in the allowlist. What happens in Example 02 and in Example 03?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">Nothing executes. Example 02 hits <code>if fn.get("name") != "classify_ticket": continue</code>; Example 03 checks the name against the allowlist before indexing <code>TOOL_HANDLERS</code>, so an unknown name is rejected instead of run.</p>
+      <p>The guardrails slide lists the allowlist as guardrail 1: only approved tool names may execute. Model output is an input source, never an authority to run arbitrary code (no <code>eval</code>/<code>exec</code>).</p>
+      <p class="ar">مفيش حاجة بتتنفذ: الاسم الغريب بيترفض قبل ما ندور عليه في الـ handlers.</p>
+      <p class="slide-ref">Source: Example 02 / Trust boundary (slide 24), Example 03 / Safe dispatch (slide 29), Guardrails (slide 38)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q17">
+    <div class="qhead"><span class="qnum">Question 17</span><span><span class="tag trace">Trace</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">The model keeps requesting tools on every round. With <code>MAX_TOOL_ROUNDS = 6</code>, what does the loop do, and why is that the correct behaviour?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">The <code>for</code> loop finishes its 6th round and stops; no further model call is made. The bound exists so a confused or looping model cannot keep the request alive forever.</p>
+      <p>The architecture slide says to stop when there are no tool calls or when <code>MAX_TOOL_ROUNDS</code> is reached, and the guardrails slide lists the limit as protection against unbounded tool loops.</p>
+      <p class="ar">بعد 6 دورات الـ loop بتقف. الحد موجود علشان الموديل ما يفضلش يطلب أدوات بلا نهاية.</p>
+      <p class="slide-ref">Source: Example 04 / Architecture (slide 34), Main loop (slide 35), Guardrails (slide 38)</p>
+    </div></details>
+  </div>
+
+</main>
+<footer>
+  Built from the three CS-415 decks (Lab 04, Lab 05, Lab 06). Every answer is traced to the slide it comes from;
+  short explanations are in Egyptian Arabic. Questions and code are in English.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

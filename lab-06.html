@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 06 — Persistent agent memory</title>
+<meta name="description" content="CS-415 Labs 04-06 study material: study map, lab summaries and a graded question bank (MCQ, complete, trace).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">CS-415 <span>Labs 04-06</span></div>
+    <nav class="links">
+        <a href="index.html">Study map</a>
+        <a href="lab-04.html">Lab 04</a>
+        <a href="lab-05.html">Lab 05</a>
+        <a href="lab-06.html" class="active">Lab 06</a>
+        <a href="quiz-04.html">Quiz 04</a>
+        <a href="quiz-05.html">Quiz 05</a>
+        <a href="quiz-06.html">Quiz 06</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <h1>Lab 06 — Persistent agent memory</h1>
+  <p class="lede">Compact summary of CS-415 Lab 06: conversations and messages tables, the sliding window of 10 completed turns, the conversation API, and full transcript vs LLM context.</p>
+
+<div class="toc">
+  <a href="#why">Why memory</a><a href="#types">Types of memory</a><a href="#strategy">Selection strategies</a>
+  <a href="#model">Data model</a><a href="#repo">Repository</a><a href="#api">API</a>
+  <a href="#ground">Grounding</a><a href="#limits">Limits</a><a href="#hits">Quiz hits</a>
+</div>
+
+<h2 id="why">The limitation Lab 06 fixes</h2>
+<pre><code>SESSIONS = {}
+SESSIONS[session_id] = {"customer_id": customer["id"], "history": []}
+# after a successful answer:
+history.extend([user_msg, assistant_msg])</code></pre>
+<ul>
+  <li>Restart the server: the dictionary is gone.</li>
+  <li>Refresh the page: a new session is created.</li>
+  <li>Each request sends the entire saved history.</li>
+</ul>
+<p>Learning outcomes: <b>persist</b> conversations and completed turns in PostgreSQL, <b>resume</b> a
+customer-owned conversation after refresh or restart, and <b>bound</b> the context sent to the model.</p>
+<div class="note">Memory here means application-managed information made available to an agent.
+Persistence and context selection are two different decisions.</div>
+
+<h2 id="types">Types of memory</h2>
+<table>
+  <thead><tr><th>Kind</th><th>What it holds</th><th>Example question</th></tr></thead>
+  <tbody>
+    <tr><td>Working memory</td><td>current prompt, question, tool calls and results</td><td>"what am I doing right now?"</td></tr>
+    <tr><td>Conversation memory</td><td>earlier user and assistant messages</td><td>"what did we discuss?"</td></tr>
+    <tr><td>Persistent storage</td><td>data saved outside the process</td><td>"what survives a restart?"</td></tr>
+    <tr><td>Episodic</td><td>past interactions and events</td><td>"what did I ask yesterday?"</td></tr>
+    <tr><td>Semantic</td><td>facts, policy, product details, preferences</td><td>"what is our refund policy?"</td></tr>
+    <tr><td>Procedural</td><td>instructions and reusable workflows</td><td>"how do I check a ticket?"</td></tr>
+  </tbody>
+</table>
+<p>These categories can overlap; storage location is independent of retrieval strategy.</p>
+
+<h2 id="strategy">How context is selected</h2>
+<table>
+  <thead><tr><th>Strategy</th><th>Cost / growth</th><th>Strength</th><th>Limitation</th></tr></thead>
+  <tbody>
+    <tr><td>Full buffer</td><td>grows with history</td><td>exact recent and old text</td><td>context overflow</td></tr>
+    <tr><td><b>Sliding window</b></td><td>bounded message count</td><td>simple and predictable</td><td>forgets older context</td></tr>
+    <tr><td>Token budget</td><td>bounded token estimate</td><td>better budget control</td><td>tokenizer / estimation</td></tr>
+    <tr><td>Summary</td><td>extra summarization calls</td><td>older context compressed</td><td>loss or drift</td></tr>
+    <tr><td>Semantic retrieval</td><td>index + retrieval cost</td><td>relevant distant memories</td><td>may miss key facts</td></tr>
+  </tbody>
+</table>
+<p>Also mentioned but not implemented: token-budget window, hybrid memory, structured facts.</p>
+<div class="ok"><b>Lab decision:</b> persistent transcript + a sliding window of <b>10 completed turns</b>.
+At most 20 previous messages. A message limit is not a token guarantee: very long messages and tool outputs
+still matter.</div>
+
+<pre><code>After turn 6   turns 1..6 stored, window = last 3 turns
+After turn 7   turns 1..7 stored, window = turns 5,6,7
+All turns stay in Supabase. Only the window becomes previous-message context.</code></pre>
+
+<h2 id="model">Data model</h2>
+<pre><code>customers
+  id UUID (PK) · phone unique · customer_name
+      │ 1:N
+conversations
+  id UUID (PK) · customer_id UUID (FK) · created_at
+      │ 1:N
+messages
+  id bigint (PK) · conversation_id UUID (FK)
+  role user | assistant · content text · created_at</code></pre>
+<ul>
+  <li><code>memory_schema.sql</code> runs after the Lab 05 schema.</li>
+  <li>Constraints: only <code>user</code>/<code>assistant</code> roles, non-blank content, generated ids,
+      messages cascade when a conversation is deleted.</li>
+  <li>RLS enabled; the backend service role has explicit access. Keys stay server-side.</li>
+  <li>Phone lookup is a classroom identity demo, not verified authentication.</li>
+</ul>
+
+<h2 id="repo">Repository: create, fetch, save, load</h2>
+<pre><code>def fetch_conversation(conversation_id, customer_id):
+    db = get_supabase_client()
+    response = (
+        db.table("conversations")
+        .select("*")
+        .eq("id", conversation_id)
+        .eq("customer_id", customer_id)
+        .limit(1).execute()
+    )
+    return response.data[0] if response.data else None</code></pre>
+<p>A valid conversation id alone is not enough: filter by both ids, and the service checks ownership before
+loading messages.</p>
+
+<pre><code>messages = [
+    {"conversation_id": conversation_id, "role": "user", "content": question},
+    {"conversation_id": conversation_id, "role": "assistant", "content": answer},
+]
+response = db.table("messages").insert(messages).execute()</code></pre>
+<p>One completed turn = one user question + one final assistant answer. No intermediate tool logs are persisted,
+and a single bulk insert avoids saving half of a successful turn.</p>
+
+<pre><code>response = (
+    db.table("messages")
+    .select("role, content")
+    .eq("conversation_id", conversation_id)
+    .order("id", desc=True)
+    .limit(limit)
+    .execute()
+)
+return list(reversed(response.data))</code></pre>
+<p>Descending ids select the <b>newest</b> messages; the LLM must read them <b>oldest to newest</b>, so the list is
+reversed. <code>role</code> + <code>content</code> is exactly the existing LLM message interface.</p>
+
+<pre><code>MAX_HISTORY_TURNS = 10
+
+def load_agent_memory(conversation_id):
+    return fetch_conversation_messages(
+        conversation_id=conversation_id,
+        limit=MAX_HISTORY_TURNS * 2,      # 10 turns = 20 messages
+    )</code></pre>
+<p>The window limits previous chat messages only, not the system prompt, the current question or tool results.
+The full transcript remains stored.</p>
+
+<h2 id="api">Full transcript vs LLM context</h2>
+<table>
+  <thead><tr><th>Reader</th><th>What it fetches</th></tr></thead>
+  <tbody>
+    <tr><td>Browser history</td><td>all saved messages in ascending id order, paginated</td></tr>
+    <tr><td>Agent memory</td><td>only the latest 10 completed turns, in chronological order</td></tr>
+  </tbody>
+</table>
+<p>Test: set <code>MAX_HISTORY_TURNS = 1</code> &rarr; the full history is unchanged, the agent memory becomes 2 messages.</p>
+
+<h3>Conversation API (four POST routes)</h3>
+<table>
+  <thead><tr><th>Route</th><th>Input</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>/conversations</code></td><td>phone</td><td>create a conversation</td></tr>
+    <tr><td><code>/conversations/list</code></td><td>phone</td><td>list recent conversations</td></tr>
+    <tr><td><code>/conversations/history</code></td><td>phone, conversation_id</td><td>load saved messages</td></tr>
+    <tr><td><code>/conversations/message</code></td><td>phone, conversation_id, message</td><td>run agent and persist the answer</td></tr>
+  </tbody>
+</table>
+<p>UUID validation, 404 for missing or non-owned conversations, 422 for invalid input.</p>
+
+<h3>Request flow</h3>
+<pre><code>Browser (conversation id)
+  → FastAPI (validate request)
+  → Service (check ownership)
+  → Memory (load recent turns)
+  → Agent (LLM + customer-scoped tools)
+  → save the new user/assistant pair together
+  → return the answer</code></pre>
+
+<h2 id="ground">Grounding: memory is context, not facts</h2>
+<ul>
+  <li>"What did I ask earlier?" &rarr; answer from saved messages.</li>
+  <li>"Is that ticket still open?" &rarr; use history to identify the ticket, then retrieve <b>current</b> facts.</li>
+  <li>An intent check decides whether fresh ticket facts are needed; Python enforces a successful scoped lookup
+      when they are. Fail closed: invalid intent output requires a lookup, and if the model requests tools, a
+      successful lookup is also required.</li>
+  <li>The intent model can misroute ambiguous questions; this is a classroom guard, not proof of accuracy.</li>
+</ul>
+<div class="ar">الرسايل القديمة سياق مش مصدر حقيقة. لو السؤال عن حالة تذكرة، الـ history بتساعدنا نعرف أي تذكرة،
+لكن الحالة نفسها لازم تتقرأ من الداتابيز بأداة. ولو الـ intent مش واضح، بنفشل في اتجاه إننا نعمل lookup.</div>
+
+<h3>UI reliability on a failed send</h3>
+<ul>
+  <li>Before sending: keep the draft, disable send, new chat and conversation switching.</li>
+  <li>On success: show the pair only after the API confirms it was saved, then clear the draft.</li>
+  <li>On failure: keep the draft, show the error, restore controls, never auto-resend.</li>
+  <li>A lost response may follow a successful write; a manual retry can still duplicate a turn.</li>
+</ul>
+
+<h2 id="limits">Limitations</h2>
+<ul>
+  <li><b>Security:</b> phone lookup is not authentication; verified identity is required before real customer data.</li>
+  <li><b>Reliability:</b> a message count is not a token budget; concurrent tabs can share stale history;
+      manual retries may duplicate turns.</li>
+  <li><b>Next:</b> RAG over company knowledge; intent routing can still misclassify ambiguous questions.</li>
+</ul>
+<p>Verification checklist: a different customer must not retrieve the original conversation (invalid UUID &rarr; 422);
+setting the window to one turn loads 2 messages while the browser still shows the full transcript; failed or empty
+answers must not save a completed turn.</p>
+
+<h2 id="hits">What the quiz hits</h2>
+<ul>
+  <li>What persists and what does not, before and after Lab 06</li>
+  <li><code>MAX_HISTORY_TURNS = 10</code> &rarr; <code>limit = 20</code> messages</li>
+  <li>Descending fetch + <code>reversed()</code>; bulk pair insert; ownership filter</li>
+  <li>The four <code>/conversations/*</code> routes and their status codes</li>
+  <li>Full transcript vs agent memory, and the <code>MAX_HISTORY_TURNS = 1</code> test</li>
+  <li>Sliding window arithmetic after N turns</li>
+  <li>Intent routing / fail-closed guard, and the failed-send UI rules</li>
+</ul>
+<p><a href="quiz-06.html"><b>Take the Lab 06 question bank (16 questions) &rarr;</b></a></p>
+
+</main>
+<footer>
+  Built from the three CS-415 decks (Lab 04, Lab 05, Lab 06). Every answer is traced to the slide it comes from;
+  short explanations are in Egyptian Arabic. Questions and code are in English.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

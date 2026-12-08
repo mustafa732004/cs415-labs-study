@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 04 — From LLM calls to AI agents</title>
+<meta name="description" content="CS-415 Labs 04-06 study material: study map, lab summaries and a graded question bank (MCQ, complete, trace).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">CS-415 <span>Labs 04-06</span></div>
+    <nav class="links">
+        <a href="index.html">Study map</a>
+        <a href="lab-04.html" class="active">Lab 04</a>
+        <a href="lab-05.html">Lab 05</a>
+        <a href="lab-06.html">Lab 06</a>
+        <a href="quiz-04.html">Quiz 04</a>
+        <a href="quiz-05.html">Quiz 05</a>
+        <a href="quiz-06.html">Quiz 06</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <h1>Lab 04 — From LLM calls to AI agents</h1>
+  <p class="lede">Compact summary of CS-415 Lab 04: streaming, the first tool call, multiple tools, the bounded agent loop, and the closing theory on memory.</p>
+
+<div class="toc">
+  <a href="#recap">Recap</a><a href="#e00">Example 00</a><a href="#e01">01 Streaming</a>
+  <a href="#e02">02 First tool</a><a href="#e03">03 Multiple tools</a><a href="#e04">04 Agent loop</a>
+  <a href="#guard">Guardrails</a><a href="#memory">Memory theory</a><a href="#hits">Quiz hits</a>
+</div>
+
+<h2 id="recap">Recap: what Lab 04 inherits</h2>
+<p>Lab 04 does not start a new project. It connects the existing business logic to model-selected tools.</p>
+<table>
+  <thead><tr><th>Lab</th><th>What it added</th></tr></thead>
+  <tbody>
+    <tr><td>Lab 01</td><td>Python functions, type hints, docstrings</td></tr>
+    <tr><td>Lab 02</td><td><code>Ticket</code> + <code>TicketResult</code> Pydantic models, FastAPI endpoint, deterministic keyword classifier</td></tr>
+    <tr><td>Lab 03</td><td><code>LLMClient</code> + providers (Ollama, Groq, SovereignEG)</td></tr>
+    <tr><td>Lab 04</td><td>Agent + tools around the same system</td></tr>
+  </tbody>
+</table>
+<div class="note"><b>Design principle:</b> reuse <code>Ticket</code> and <code>classify_ticket()</code>.
+Do not replace the business rules with model guesses.</div>
+
+<pre><code>class Ticket(BaseModel):
+    customer_name: str = Field(min_length=2)
+    message: str = Field(min_length=5)
+    urgent: bool = False
+
+class TicketResult(BaseModel):
+    category: Literal["billing", "technical", "general"]
+    priority: Literal["high", "normal"]</code></pre>
+
+<p>Project layout: <code>ticket_api/</code> (models, services, routes, main), <code>llm/</code>
+(config, client, providers), and <code>examples/00..04</code>. The lesson ladder changes exactly one
+capability per example:</p>
+<pre><code>00 LLM only        direct Python classification + LLM reply
+01 Streaming       same reply, fragments arrive progressively
+02 First tool      LLM requests classify_ticket()
+03 Multiple tools  LLM chooses among 3 ticket tools
+04 Agent loop      tool results return to the LLM, repeat</code></pre>
+
+<h2 id="e00">Example 00 &mdash; LLM only</h2>
+<p>Python classifies first; the LLM only drafts the wording.</p>
+<pre><code>ticket = Ticket(customer_name="Ahmed", message="I cannot login to my account", urgent=True)
+result = classify_ticket(ticket)
+
+messages = [
+    {"role": "system", "content": "Write a helpful support reply."},
+    {"role": "user", "content": f"Ticket: {ticket.model_dump_json()}\n"
+                                f"Category: {result.category}\n"
+                                f"Priority: {result.priority}"},
+]
+reply = LLMClient().chat(messages)
+print(reply["content"])</code></pre>
+<ul>
+  <li><b>Deterministic:</b> <code>classify_ticket()</code> reads keywords; same input, same classification.</li>
+  <li><b>Generative:</b> the wording varies between runs.</li>
+  <li>A successful chat request does not make the application an agent: the model requested nothing.</li>
+</ul>
+<div class="ar">في المثال ده بايثون هي اللي صنّفت التذكرة، والموديل كتب الرد بس. علشان كده لسه مش agent:
+الموديل ما طلبش أي أداة.</div>
+
+<h2 id="e01">Example 01 &mdash; Streaming</h2>
+<p>Streaming changes <i>when</i> output is displayed, not the business rules, and it is not tool calling.</p>
+<pre><code># without streaming
+response = client.chat(messages)
+print(response["content"])
+
+# with streaming
+for piece in client.chat_stream(messages):
+    print(piece, end="", flush=True)</code></pre>
+
+<pre><code>def chat_stream(self, messages: list[dict]) -> Iterator[str]:
+    stream_method = getattr(self.provider, "chat_stream", None)
+    if stream_method is None:
+        raise NotImplementedError(
+            f"Streaming for '{self.config.provider}' is not implemented yet."
+        )
+    return stream_method(messages=messages)</code></pre>
+<ul>
+  <li><code>chat()</code> is untouched, so old examples still run.</li>
+  <li><code>getattr(..., None)</code> detects a provider that has no streaming method.</li>
+  <li>SovereignEG streams <b>SSE</b>: lines starting with <code>data:</code>, terminated by <code>[DONE]</code>,
+      content read from <code>choices[0].delta.content</code>.</li>
+  <li>Groq uses the same OpenAI-compatible SSE pattern; Ollama <code>/api/chat</code> streams
+      <b>NDJSON</b> (newline-delimited JSON objects). SSE is not NDJSON.</li>
+</ul>
+<pre><code>with requests.post(url, json=payload, stream=True, ...) as response:
+    response.raise_for_status()
+    for line in response.iter_lines(decode_unicode=True):
+        if not line or not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        chunk = json.loads(data)
+        content = (chunk.get("choices") or [{}])[0].get("delta", {}).get("content")
+        if isinstance(content, str) and content:
+            yield content</code></pre>
+<div class="ar">الـ streaming بيخلّي الرد يظهر جزء جزء، بس التصنيف بيحصل قبل ما ننده على الموديل زي ما هو.
+الـ SSE بيبدأ كل جزء بـ <code>data:</code>، والـ Ollama بيرجّع JSON سطر سطر.</div>
+
+<h2 id="e02">Example 02 &mdash; First tool calling</h2>
+<p><b>Tool calling is a request, not execution.</b> Three steps:</p>
+<ol>
+  <li><b>Tool definition</b> &mdash; name, description, parameters as JSON Schema.</li>
+  <li><b>Model request</b> &mdash; the model may return <code>tool_calls</code> with arguments.</li>
+  <li><b>Python execution</b> &mdash; our code checks the name, validates the data, runs the service.</li>
+</ol>
+<pre><code>CLASSIFY_TICKET_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "classify_ticket",
+        "description": "Classify a support ticket.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "customer_name": {"type": "string"},
+                "message": {"type": "string"},
+                "urgent": {"type": "boolean"}
+            },
+            "required": ["customer_name", "message", "urgent"]
+        }
+    }
+}
+
+response = LLMClient().chat(messages, tools=[CLASSIFY_TICKET_TOOL])</code></pre>
+<div class="note">In the tool schema <code>urgent</code> is <b>required</b> even though
+<code>Ticket</code> gives it a default. The schema shapes the model's input; Pydantic still validates at runtime.</div>
+
+<pre><code>{
+  "role": "assistant",
+  "tool_calls": [{
+    "id": "call_123",
+    "type": "function",
+    "function": {"name": "classify_ticket",
+                 "arguments": "{\"customer_name\":\"Ahmed\", ...}"}
+  }]
+}</code></pre>
+<p><code>arguments</code> is often JSON <b>text</b>: parse it first, then validate with Pydantic.</p>
+
+<pre><code>for call in response.get("tool_calls") or []:
+    fn = call.get("function") or {}
+    if fn.get("name") != "classify_ticket":
+        continue  # allow only known tools
+    raw = fn.get("arguments", "{}")
+    args = json.loads(raw) if isinstance(raw, str) else raw
+    validated = Ticket.model_validate(args)
+    result = classify_ticket(validated)
+    print(result.model_dump())</code></pre>
+<div class="warn">Example 02 <b>stops here</b>: one tool is executed, but its result is never sent back to the
+model. Tool calling exists; the multi-step agent loop does not. No <code>eval</code>/<code>exec</code> on model text.</div>
+
+<h2 id="e03">Example 03 &mdash; Multiple tools</h2>
+<table>
+  <thead><tr><th>Tool</th><th>Returns</th><th>Arguments</th></tr></thead>
+  <tbody>
+    <tr><td><code>classify_ticket</code></td><td>category + priority</td><td>Ticket fields</td></tr>
+    <tr><td><code>get_ticket_status</code></td><td>current status</td><td><code>ticket_id</code></td></tr>
+    <tr><td><code>get_ticket_details</code></td><td>ticket data + status</td><td><code>ticket_id</code></td></tr>
+  </tbody>
+</table>
+<pre><code>class TicketIdInput(BaseModel):
+    ticket_id: int = Field(gt=0)
+
+TOOLS = [
+    tool_definition("classify_ticket", "Classify a ticket", Ticket.model_json_schema()),
+    tool_definition("get_ticket_status", "Read ticket status", TicketIdInput.model_json_schema()),
+    tool_definition("get_ticket_details", "Read ticket details", TicketIdInput.model_json_schema()),
+]</code></pre>
+<pre><code>TOOL_HANDLERS = {
+    "classify_ticket": classify_ticket_tool,
+    "get_ticket_status": get_ticket_status,
+    "get_ticket_details": get_ticket_details,
+}
+TOOL_INPUT_MODELS = {
+    "classify_ticket": Ticket,
+    "get_ticket_status": TicketIdInput,
+    "get_ticket_details": TicketIdInput,
+}
+
+name = call["function"]["name"]
+# Validate with TOOL_INPUT_MODELS[name] before calling handler.
+result = TOOL_HANDLERS[name](**validated.model_dump())</code></pre>
+<ul>
+  <li>The allowlist replaces if/else chains and controls what may execute.</li>
+  <li>Each of the three prompts is a <b>fresh</b> <code>client.chat</code> call, not a conversation.</li>
+  <li>Data boundary: <code>TICKET_STORE</code> lives in process RAM only; restart resets it.</li>
+</ul>
+<div class="ar">الـ allowlist مهمة: اسم الأداة جاي من الموديل، فمينفعش نشغّل أي اسم. لازم نتأكد الأول إنه في
+القايمة المسموح بها، وبعدين نتحقق من الـ arguments بـ Pydantic.</div>
+
+<h2 id="e04">Example 04 &mdash; The agent loop</h2>
+<p>The only change from Example 03: the tool result becomes part of the next model request.</p>
+<pre><code>for round_number in range(1, MAX_TOOL_ROUNDS + 1):
+    response = client.chat(messages, tools=TOOLS)
+    calls = response.get("tool_calls") or []
+    if not calls:
+        return response.get("content")      # final answer
+
+    messages.append({
+        "role": "assistant",
+        "content": response.get("content"),
+        "tool_calls": calls,
+    })
+    for call in calls:
+        result_text = execute_requested_tool(call)
+        messages.append({
+            "role": "tool",
+            "tool_call_id": call["id"],
+            "content": result_text,
+        })</code></pre>
+<ul>
+  <li><code>MAX_TOOL_ROUNDS = 6</code> in the real implementation.</li>
+  <li>The loop stops when there are no tool calls, or when the round limit is reached.</li>
+  <li>Python still owns execution; the model only chooses.</li>
+</ul>
+<p><b>Why <code>tool_call_id</code> matters:</b> a tool message is not an assistant message. The id connects one
+tool response to one specific request, which matters when the model asks for several tools in one round.</p>
+<pre><code>{ "role": "assistant", "tool_calls": [{"id": "call_123", "function": {...}}] }
+{ "role": "tool", "tool_call_id": "call_123",
+  "content": "{\"category\":\"technical\",\"priority\":\"high\"}" }</code></pre>
+<p>Walkthrough (illustrative, order may vary by model): user asks for name, status, category, priority of
+ticket 1 &rarr; model asks <code>get_ticket_details(1)</code> &rarr; Python returns Ahmed / cannot login /
+urgent / open &rarr; model asks <code>classify_ticket(...)</code> &rarr; technical / high &rarr; final answer.</p>
+
+<h2 id="guard">Guardrails of the lab agent</h2>
+<ol>
+  <li><b>Allowlist</b> &mdash; only approved tool names may execute.</li>
+  <li><b>Validation</b> &mdash; Pydantic checks model-generated arguments.</li>
+  <li><b>Errors</b> &mdash; return a safe error payload instead of crashing.</li>
+  <li><b>Limit</b> &mdash; <code>MAX_TOOL_ROUNDS</code> prevents unbounded loops.</li>
+  <li><b>Read-only demo</b> &mdash; no real ticket database is edited.</li>
+</ol>
+<p>Production would add authn/authz, audit logs, prompt-injection defense, rate limits and approvals for side effects.</p>
+
+<h2 id="memory">Closing theory: conversation vs short-term vs long-term memory</h2>
+<p>LLM chat-completions calls are not naturally stateful: the application must resend earlier context.</p>
+<table>
+  <thead><tr><th>Idea</th><th>Question it answers</th><th>Example</th></tr></thead>
+  <tbody>
+    <tr><td><b>Conversation history</b></td><td>What happened? Ordered user / assistant / tool messages.</td>
+      <td>the <code>messages</code> list inside one <code>run_agent</code> call</td></tr>
+    <tr><td><b>Short-term memory</b></td><td>What matters now? Working context for the current task.</td>
+      <td>active ticket 15, current goal, recent tool result</td></tr>
+    <tr><td><b>Long-term memory</b></td><td>What matters later? Facts retrievable in a later session.</td>
+      <td>saved preference: reply in Arabic</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Conversation history is often one <b>ingredient</b> of short-term memory, not a separate box.</li>
+  <li>Short-term memory is a scope concept, not a mandatory lifetime: it can be checkpointed.</li>
+  <li>Long-term memory needs deliberate storage, retrieval and permissions; the model has not "learned" the fact.</li>
+  <li><b>Business data is not memory.</b> Ticket status belongs to the ticket system and is read through a tool;
+      a remembered status can be stale.</li>
+  <li>When history outgrows the context window: <b>summarize</b> old turns, or <b>retrieve</b> only what matters.</li>
+</ul>
+<div class="ar">التلاتة مش صناديق منفصلة: الـ history هي الرسائل اللي حصلت، والـ short-term هي اللي محتاجه دلوقتي
+(زي رقم التذكرة الحالية)، والـ long-term هي معلومة محفوظة بتترجع في جلسة تانية زي تفضيل اللغة.
+وحالة التذكرة نفسها مش memory، دي بيانات النظام وبتتقري بأداة.</div>
+
+<h2 id="hits">What the quiz hits</h2>
+<ul>
+  <li>Who classifies / who executes (Example 00 vs 02 vs 04)</li>
+  <li>SSE vs NDJSON, <code>data:</code>, <code>[DONE]</code>, <code>delta.content</code></li>
+  <li>Tool schema shape, required fields, arguments as JSON text</li>
+  <li>Allowlist, <code>TOOL_HANDLERS</code>, <code>TOOL_INPUT_MODELS</code>, <code>model_json_schema()</code></li>
+  <li>Loop order: assistant message with <code>tool_calls</code>, then <code>role="tool"</code> messages</li>
+  <li><code>MAX_TOOL_ROUNDS = 6</code></li>
+  <li>The three memory definitions and the business-data distinction</li>
+</ul>
+<p><a href="quiz-04.html"><b>Take the Lab 04 question bank (17 questions) &rarr;</b></a></p>
+
+</main>
+<footer>
+  Built from the three CS-415 decks (Lab 04, Lab 05, Lab 06). Every answer is traced to the slide it comes from;
+  short explanations are in Egyptian Arabic. Questions and code are in English.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

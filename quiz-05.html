@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 05 — Question bank</title>
+<meta name="description" content="CS-415 Labs 04-06 study material: study map, lab summaries and a graded question bank (MCQ, complete, trace).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">CS-415 <span>Labs 04-06</span></div>
+    <nav class="links">
+        <a href="index.html">Study map</a>
+        <a href="lab-04.html">Lab 04</a>
+        <a href="lab-05.html">Lab 05</a>
+        <a href="lab-06.html">Lab 06</a>
+        <a href="quiz-04.html">Quiz 04</a>
+        <a href="quiz-05.html" class="active">Quiz 05</a>
+        <a href="quiz-06.html">Quiz 06</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <h1>Lab 05 — Question bank</h1>
+  <p class="lede">17 questions on persistence, Pydantic-validated classification, customer-scoped tools and the browser chat.</p>
+
+
+<div class="note">Everything here is answerable from the Lab 05 deck. The summary page is
+<a href="lab-05.html">Lab 05 &mdash; From demo agent to real ticket platform</a>.</div>
+
+
+<div class="toolbar">
+  <button class="btn" data-toggle-all data-state="closed">Show all answers</button>
+  <span class="scorebar" id="opened-count">0 / 17 answers open</span>
+</div>
+<p class="legend"><span><b>MCQ</b> one correct option</span><span><b>Complete</b> fill the missing line or term</span>
+<span><b>Trace</b> follow the flow and say what happens</span></p>
+<p class="lede">17 questions, ordered easy &rarr; hard (8 easy &middot; 5 medium &middot; 4 hard). Try each one before you open its answer.</p>
+
+  <div class="q" id="q1">
+    <div class="qhead"><span class="qnum">Question 1</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">You restart the FastAPI process in Lab 05. What is still there afterwards?</p>
+    <ul class="opts">
+      <li><b>A</b>The ticket rows in Supabase and nothing else from the chat</li>
+      <li><b>B</b>The <code>SESSIONS</code> dictionary with every chat history</li>
+      <li><b>C</b>Both the tickets and the chat sessions</li>
+      <li><b>D</b>Neither: the database is recreated on start</li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">A &mdash; tickets persist in PostgreSQL; the in-process <code>SESSIONS</code> dict is gone.</p>
+      <p>The deck's summary line: tickets persist, chat sessions do not (yet). <code>SESSIONS</code> lives in the Python process, so a restart or a second worker loses it.</p>
+      <p class="ar">التذاكر بتفضل في Supabase، لكن الـ sessions في الرام فبتضيع مع الـ restart.</p>
+      <p class="slide-ref">Source: What changed (slide 4), In-memory chat sessions (slide 48)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q2">
+    <div class="qhead"><span class="qnum">Question 2</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Which endpoint classifies a ticket <b>without</b> writing a row?</p>
+    <ul class="opts">
+      <li><b>A</b><code>POST /tickets</code></li>
+      <li><b>B</b><code>POST /tickets/classify</code></li>
+      <li><b>C</b><code>PATCH /tickets/{ticket_id}/status</code></li>
+      <li><b>D</b><code>POST /customers/tickets</code></li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">B &mdash; <code>/tickets/classify</code> returns the classification and inserts nothing.</p>
+      <p><code>POST /tickets</code> classifies <i>and</i> creates. <code>PATCH .../status</code> only changes status and <code>updated_at</code>. <code>POST /customers/tickets</code> creates a customer-owned ticket.</p>
+      <p class="ar">الـ classify بس بترجع التصنيف من غير ما تحفظ، أما POST /tickets فبتحفظ.</p>
+      <p class="slide-ref">Source: Database / FastAPI endpoints (slide 15)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q3">
+    <div class="qhead"><span class="qnum">Question 3</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">In the AI classification, who sets the ticket's <b>priority</b>?</p>
+    <ul class="opts">
+      <li><b>A</b>The LLM, from the urgency of the wording</li>
+      <li><b>B</b>Pydantic, from the category</li>
+      <li><b>C</b>Python, from the <code>urgent</code> flag</li>
+      <li><b>D</b>The database, with a default value</li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">C &mdash; <code>priority = "high" if ticket.urgent else "normal"</code>.</p>
+      <p>The model chooses the category; the priority stays a deterministic rule. Pydantic only decides whether the category value is allowed.</p>
+      <p class="ar">الموديل بيختار التصنيف، لكن الأولوية لسه قاعدة ثابتة في بايثون من الـ urgent.</p>
+      <p class="slide-ref">Source: AI classification / Contract and Rules (slides 20-21)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q4">
+    <div class="qhead"><span class="qnum">Question 4</span><span><span class="tag mcq">MCQ</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">What does <code>normalize_phone("01012345678")</code> return?</p>
+    <ul class="opts">
+      <li><b>A</b><code>01012345678</code></li>
+      <li><b>B</b><code>+201012345678</code></li>
+      <li><b>C</b><code>201012345678</code></li>
+      <li><b>D</b>It raises, because the number is local</li>
+    </ul>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">B &mdash; the local 11-digit form becomes <code>+201012345678</code>.</p>
+      <p>The function strips spaces and dashes, converts a leading <code>01</code> (11 digits) to <code>+20</code>, converts <code>201...</code> (12 digits) to <code>+201...</code>, then requires <code>\+201[0125]\d{8}</code>.</p>
+      <p class="ar">الرقم المحلي بيتحول لصيغة دولية +201012345678، وبعدها بيتشيك عليه بـ regex.</p>
+      <p class="slide-ref">Source: Customers / Service (slide 26)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q5">
+    <div class="qhead"><span class="qnum">Question 5</span><span><span class="tag complete">Complete</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">What does <code>database.py</code> raise when the Supabase environment variables are missing?</p>
+    <pre><code>url = os.getenv("SUPABASE_URL")
+key = os.getenv("SUPABASE_KEY")
+if not url or not key:
+    raise ______("Missing configuration")</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>RuntimeError("Missing configuration")</code></p>
+      <p>Configuration is read from <code>.env</code>, never from source files, and <code>@lru_cache(maxsize=1)</code> keeps one client. Creating a client is not proof of a connection; the test was a <code>select</code> with <code>limit(1)</code>.</p>
+      <p class="ar">لو المتغيرات مش موجودة بيرفع RuntimeError، والـ client بيتعمل مرة واحدة بسبب lru_cache.</p>
+      <p class="slide-ref">Source: Database / Config (slide 12)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q6">
+    <div class="qhead"><span class="qnum">Question 6</span><span><span class="tag complete">Complete</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Complete the model configuration that rejects any extra key in the model's JSON reply.</p>
+    <pre><code>class AIClassification(BaseModel):
+    model_config = ConfigDict(______)
+    category: Literal["billing", "technical", "general"]</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>extra="forbid"</code></p>
+      <p>With <code>extra="forbid"</code> an unexpected field is a validation error, so invalid model output never reaches the insert. <code>Literal</code> restricts the allowed categories.</p>
+      <p class="ar">extra=forbid معناها أي مفتاح زيادة في رد الموديل بيترفض.</p>
+      <p class="slide-ref">Source: AI classification / Contract (slide 20)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q7">
+    <div class="qhead"><span class="qnum">Question 7</span><span><span class="tag complete">Complete</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Fill the query that scopes a ticket read to one customer.</p>
+    <pre><code>response = (
+    get_supabase_client()
+    .table("tickets")
+    .select("*")
+    .eq("______", customer_id)
+    .eq("id", ticket_id)
+    .limit(1)
+    .execute()
+)</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>.eq("customer_id", customer_id)</code></p>
+      <p>Two filters: ownership and ticket id. Both are required, and a missing record returns None. This is what keeps a customer-scoped tool from reading another customer's ticket.</p>
+      <p class="ar">الفلتر الأول للملكية والتاني لرقم التذكرة، والاتنين لازم يكونوا موجودين.</p>
+      <p class="slide-ref">Source: Database / Repository (slide 13), Agent / The risk (slide 38)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q8">
+    <div class="qhead"><span class="qnum">Question 8</span><span><span class="tag trace">Trace</span><span class="tag easy">Easy</span></span></div>
+    <p class="qtext">Trace <code>POST /customers/tickets</code> for a known phone with <code>urgent = true</code>. List the steps in order.</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">Normalize the phone &rarr; look up the customer &rarr; build a validated <code>Ticket</code> (name from the customers row) &rarr; the LLM selects a category &rarr; Python sets priority <code>high</code> &rarr; the repository inserts the row with <code>customer_id</code> &rarr; 201 with id, category, priority, status.</p>
+      <p>The browser sends only phone, message and urgent. <code>customer_id</code> and the category are resolved by the backend, so the client cannot choose its own owner or category.</p>
+      <p class="ar">الخطوات: تطبيع الرقم، جلب العميل، بناء التذكرة، تصنيف بالموديل، تحديد الأولوية، الحفظ، والرد 201.</p>
+      <p class="slide-ref">Source: Customers / Ticket creation (slide 28)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q9">
+    <div class="qhead"><span class="qnum">Question 9</span><span><span class="tag complete">Complete</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Which layer is missing between route and database in the four-layer path, and which one builds the insert payload?</p>
+    <pre><code>route → ______ → repository → database (SDK) → PostgreSQL</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">The <b>service</b>; the repository builds the insert payload.</p>
+      <p>The service decides what to do (resolve the customer, build a validated Ticket, ask the LLM, call <code>insert_ticket</code>). The repository decides how to store (payload, <code>table()</code>, filters, ordering).</p>
+      <p class="ar">الناقص هو الـ service، والـ repository هي اللي بتبني الـ payload وبتنفذ الاستعلام.</p>
+      <p class="slide-ref">Source: Database / Connection and Responsibilities (slides 10, 14)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q10">
+    <div class="qhead"><span class="qnum">Question 10</span><span><span class="tag complete">Complete</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">How is a chat session id created in the in-memory session store?</p>
+    <pre><code>session_id = ______
+SESSIONS[session_id] = {"customer_id": customer["id"], "history": []}</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>str(uuid4())</code></p>
+      <p>The session id is a random UUID used as a dictionary key. It keeps turns together; it is not a substitute for login, and it disappears with the process.</p>
+      <p class="ar">الـ session id بيتولد بـ str(uuid4())، وهو مجرد مفتاح في dict.</p>
+      <p class="slide-ref">Source: Chat / Server state (slide 48)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q11">
+    <div class="qhead"><span class="qnum">Question 11</span><span><span class="tag complete">Complete</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Which three tools can the customer-aware agent request, and which of them takes an argument?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>get_my_tickets</code> (no arguments), <code>get_my_latest_ticket</code> (no arguments) and <code>get_my_ticket_details</code> (takes <code>ticket_id &gt; 0</code>).</p>
+      <p>The two list tools use the closed-over <code>customer_id</code>. The details tool validates its argument with a Pydantic model (<code>extra="forbid"</code>) and queries by both customer and ticket id. There is no SQL tool and no <code>customer_id</code> argument.</p>
+      <p class="ar">أداتين من غير أي arguments، وواحدة بتاخد ticket_id وبس.</p>
+      <p class="slide-ref">Source: Agent / Three tools (slide 40), Tool factory (slide 39)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q12">
+    <div class="qhead"><span class="qnum">Question 12</span><span><span class="tag trace">Trace</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Trace the sentence "I was charged twice for my subscription." through the old keyword classifier and through the Lab 05 pipeline.</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">The keyword rule looks for the word "payment", finds none, and can return <code>general</code>. The LLM reads the meaning and returns <code>billing</code>; Pydantic accepts it because it is one of the three allowed values.</p>
+      <p>Semantic understanding improves flexibility but does not guarantee accuracy, and validation checks the shape of the answer, not the truth of the classification.</p>
+      <p class="ar">الـ keyword مش هيلاقي كلمة payment فيصنّف general، لكن الموديل بيفهم المعنى ويرجع billing، و Pydantic بتقبلها لأنها مسموحة.</p>
+      <p class="slide-ref">Source: AI classification / Before &amp; after (slide 18), Failure policy (slide 22)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q13">
+    <div class="qhead"><span class="qnum">Question 13</span><span><span class="tag trace">Trace</span><span class="tag medium">Medium</span></span></div>
+    <p class="qtext">Trace <code>POST /chat/message</code>: the browser sends <code>session_id</code> and <code>message</code>. Where does the customer come from, and what happens if the server restarted in between?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">The backend reads <code>SESSIONS[session_id]["customer_id"]</code> and passes it to <code>run_agent</code> with the stored history. After a restart the dict is empty, so the session id is unknown and the conversation context is gone; the browser has to start a new session.</p>
+      <p>That is exactly the Lab 06 motivation: the session lives in the process, not in the database, and with several workers each worker has its own dictionary.</p>
+      <p class="ar">العميل بيجي من الـ dict على السيرفر. لو السيرفر اتعمله restart، الـ session مش موجودة والـ history بتضيع.</p>
+      <p class="slide-ref">Source: Chat / API and Server state (slides 47-48), Memory boundary (slide 52)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q14">
+    <div class="qhead"><span class="qnum">Question 14</span><span><span class="tag complete">Complete</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Complete the lookup guard that blocks a ticket answer produced without any tool call.</p>
+    <pre><code>if not calls and not ______:
+    messages.append({
+        "role": "user",
+        "content": "Check ticket data with a tool before answering."
+    })
+    continue</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>lookup_done</code></p>
+      <p><code>lookup_done</code> becomes True only after a valid customer-scoped tool result. The guard adds a user instruction and continues the loop instead of accepting an ungrounded answer. It is a lightweight runtime guard, not a full verifier.</p>
+      <p class="ar">الـ guard بيتأكد إن فيه lookup حصل فعلًا قبل ما نقبل إجابة عن بيانات تذكرة.</p>
+      <p class="slide-ref">Source: Agent / Failure we saw and Lookup guard (slides 44-45)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q15">
+    <div class="qhead"><span class="qnum">Question 15</span><span><span class="tag complete">Complete</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Which constant bounds the reused agent loop, and what is its value?</p>
+    <pre><code>for round_number in range(1, ______ + 1):
+    response = client.chat(messages, tools=tools)</code></pre>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line"><code>MAX_TOOL_ROUNDS</code> = <b>6</b></p>
+      <p>Lab 05 reuses the Lab 04 loop unchanged except for the handlers it dispatches to. The round limit stays as protection against a loop that never returns a final answer.</p>
+      <p class="ar">نفس MAX_TOOL_ROUNDS = 6 من Lab 04، الـ loop نفسها ما اتغيرتش.</p>
+      <p class="slide-ref">Source: Agent / Agent loop (slide 42)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q16">
+    <div class="qhead"><span class="qnum">Question 16</span><span><span class="tag trace">Trace</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Trace the "Bob Smith" failure and then the same question with the guard enabled.</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">Without the guard the model answered "Bob Smith" with no tool call, inventing the name. With the guard, the loop sees no tool calls and <code>lookup_done == False</code>, appends "Check ticket data with a tool before answering.", continues, the model calls <code>get_my_ticket_details(2)</code>, the database returns Mohamed, and the answer matches the stored record.</p>
+      <p>A system prompt is a preference; the Python guard enforces a workflow condition. It costs extra model and tool calls and still does not prove every fact in the answer.</p>
+      <p class="ar">قبل الـ guard الموديل اخترع اسم. بعده بقى لازم يعمل lookup، فرجع الاسم من الداتابيز.</p>
+      <p class="slide-ref">Source: Agent / Failure we saw and Lookup guard (slides 44-45)</p>
+    </div></details>
+  </div>
+  <div class="q" id="q17">
+    <div class="qhead"><span class="qnum">Question 17</span><span><span class="tag trace">Trace</span><span class="tag hard">Hard</span></span></div>
+    <p class="qtext">Trace a request for another customer's ticket id, e.g. <code>get_my_ticket_details(7)</code> where ticket 7 belongs to someone else. What comes back, and why is that still not authentication?</p>
+    <details class="ans"><summary>Show answer</summary><div class="ans-body">
+      <p class="answer-line">The scoped query filters <code>customer_id</code> <b>and</b> <code>id</code>, finds nothing, and the tool returns <code>{"error": "Ticket not found"}</code>. It is not authentication because the phone that opened the session was never verified: anyone who types a known number gets that customer's scope.</p>
+      <p>Scoping reduces accidental cross-customer access; identity verification is still missing. The deck also warns that the older general ticket endpoints are not customer-authorized at all.</p>
+      <p class="ar">بيرجع Ticket not found لأن الاستعلام مفلتر بالعميل والتذكرة. بس ده مش authentication، لأن رقم الموبايل نفسه مش متحقق منه.</p>
+      <p class="slide-ref">Source: Agent / The risk (slide 38), Security disclaimer (slide 55)</p>
+    </div></details>
+  </div>
+
+</main>
+<footer>
+  Built from the three CS-415 decks (Lab 04, Lab 05, Lab 06). Every answer is traced to the slide it comes from;
+  short explanations are in Egyptian Arabic. Questions and code are in English.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
